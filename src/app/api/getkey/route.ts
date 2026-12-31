@@ -14,7 +14,7 @@ export async function GET() {
       const { data, error } = await supabase.from("license_shortlinks")
         .select("short_url,license_id").eq("source", "link4m").limit(500);
       if (error) throw error;
-      const rows = (data ?? []).filter((x) => typeof x.short_url === "string" && /^https?:\\/\\//i.test(x.short_url));
+      const rows = (data ?? []).filter((x) => { try { const url = new URL(x.short_url); return url.protocol === "https:" || url.protocol === "http:"; } catch { return false; } });
       if (!rows.length) return NextResponse.json({ error: "Chưa có Link4M khả dụng trong SV Key Manager." }, { status: 404 });
       const item = rows[Math.floor(Math.random() * rows.length)];
       return NextResponse.json({ mode: "link4m", result: item.short_url });
