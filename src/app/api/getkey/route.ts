@@ -1,0 +1,35 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/server";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const supabase = db();
+    const { data: settings, error: settingsError } = await supabase
+      .from("getkey_settings").select("mode,enabled").eq("id", 1).maybeSingle();
+    if (settingsError) throw settingsError;
+    if (!settings || !settings.enabled) return NextResponse.json({ error: "GET KEY hiện đang tạm khóa." }, { status: 403 });
+
+    if (settings.mode === "link4m") {
+      const { data, error } = await supabase.from("license_shortlinks")
+        .select("short_url,license_id").eq("source", "link4m").limit(500);
+      if (error) throw error;
+      const rows = (data ?? []).filter((x) => typeof x.short_url === "string" && /^https?:\\/\\//i.test(x.short_url));
+      if (!rows.length) return NextResponse.json({ error: "Chưa có Link4M khả dụng trong SV Key Manager." }, { status: 404 });
+      const item = rows[Math.floor(Math.random() * rows.length)];
+      return NextResponse.json({ mode: "link4m", result: item.short_url });
+    }
+
+    const { data, error } = await supabase.from("license_keys")
+      .select("key,status,is_permanent,expires_at").eq("status", "active").limit(500);
+    if (error) throw error;
+    const now = Date.now();
+    const rows = (data ?? []).filter((x) => x.is_permanent || !x.expires_at || new Date(x.expires_at).getTime() > now);
+    if (!rows.length) return NextResponse.json({ error: "Chưa có Key Free khả dụng trong SV Key Manager." }, { status: 404 });
+    const item = rows[Math.floor(Math.random() * rows.length)];
+    return NextResponse.json({ mode: "key_free", result: item.key });
+  } catch (error) {
+    console.error("GETKEY_ERROR", error);
+    return NextResponse.json({ error: "Không thể kết nối SV Key Manager. Kiểm tra cấu hình Supabase và schema." }, { status: 500 });
+  }
+}
