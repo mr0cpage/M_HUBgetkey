@@ -20,12 +20,19 @@ export async function GET() {
       return NextResponse.json({ mode: "link4m", result: item.short_url });
     }
 
+    // Only keys explicitly placed in the dedicated free pool can be exposed.
+    // Never sample all active licenses: that could disclose paid/customer keys.
+    const { data: pool, error: poolError } = await supabase.from("getkey_free_pool")
+      .select("license_key").eq("enabled", true).limit(500);
+    if (poolError) throw poolError;
+    const allowedKeys = (pool ?? []).map((x) => x.license_key).filter((x) => typeof x === "string");
+    if (!allowedKeys.length) return NextResponse.json({ error: "Chủ server chưa thêm Key Free vào danh sách phát." }, { status: 404 });
     const { data, error } = await supabase.from("license_keys")
-      .select("key,status,is_permanent,expires_at").eq("status", "active").limit(500);
+      .select("key,status,is_permanent,expires_at").in("key", allowedKeys).eq("status", "active");
     if (error) throw error;
     const now = Date.now();
     const rows = (data ?? []).filter((x) => x.is_permanent || !x.expires_at || new Date(x.expires_at).getTime() > now);
-    if (!rows.length) return NextResponse.json({ error: "Chưa có Key Free khả dụng trong SV Key Manager." }, { status: 404 });
+    if (!rows.length) return NextResponse.json({ error: "Danh sách Key Free không có key còn hiệu lực." }, { status: 404 });
     const item = rows[Math.floor(Math.random() * rows.length)];
     return NextResponse.json({ mode: "key_free", result: item.key });
   } catch (error) {
